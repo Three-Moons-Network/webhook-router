@@ -1,0 +1,19 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: webhook-router
+  description: >
+    Multi-source webhook router — receives Stripe, Shopify, and GitHub webhooks, validates signatures, normalizes payloads, routes via SQS with DLQs.
+  annotations:
+    github.com/project-slug: Three-Moons-Network/webhook-router
+  tags:
+    - api-gateway
+    - aws
+    - lambda
+    - python
+    - sqs
+    - terraform
+spec:
+  type: service
+  lifecycle: experimental
+  owner: user:linuxlsr
