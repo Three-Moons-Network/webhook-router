@@ -11,10 +11,9 @@ import hmac
 import json
 from unittest.mock import MagicMock, patch
 
-
 from src.router import (
-    handle_github,
     handle_generic,
+    handle_github,
     handle_shopify,
     handle_stripe,
     lambda_handler,
@@ -22,7 +21,6 @@ from src.router import (
     validate_shopify_signature,
     validate_stripe_signature,
 )
-
 
 # ---------------------------------------------------------------------------
 # Signature validation
@@ -84,6 +82,21 @@ class TestSignatureValidation:
             validate_github_signature('{"test": "data"}', "sha256=invalid", "secret")
             is False
         )
+
+    def test_github_signature_wrong_algorithm(self):
+        """A valid hash labelled with another algorithm is rejected."""
+        secret = "github_test"
+        body = '{"test": "data"}'
+        digest = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
+
+        assert validate_github_signature(body, f"sha1={digest}", secret) is False
+
+    def test_malformed_signatures_fail_closed(self):
+        """Malformed signatures return False instead of raising."""
+        for signature in ("", "t=1", "=", "sha256", "caf\u00e9=caf\u00e9"):
+            assert validate_stripe_signature("{}", signature, "secret") is False
+            assert validate_shopify_signature("{}", signature, "secret") is False
+            assert validate_github_signature("{}", signature, "secret") is False
 
 
 # ---------------------------------------------------------------------------

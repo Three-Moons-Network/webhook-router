@@ -68,7 +68,7 @@ def validate_stripe_signature(body: str, signature: str, secret: str) -> bool:
         ).hexdigest()
 
         return hmac.compare_digest(signed_content, expected_sig)
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.warning(f"Stripe signature validation failed: {exc}")
         return False
 
@@ -87,7 +87,7 @@ def validate_shopify_signature(body: str, signature: str, secret: str) -> bool:
         received_sig = base64.b64decode(signature)
 
         return hmac.compare_digest(expected_sig, received_sig)
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.warning(f"Shopify signature validation failed: {exc}")
         return False
 
@@ -96,6 +96,10 @@ def validate_github_signature(body: str, signature: str, secret: str) -> bool:
     """Validate GitHub webhook signature."""
     try:
         algo, received_hash = signature.split("=")
+        if algo != "sha256":
+            logger.warning("GitHub signature is not sha256")
+            return False
+
         expected_hash = hmac.new(
             secret.encode(),
             body.encode(),
@@ -103,7 +107,7 @@ def validate_github_signature(body: str, signature: str, secret: str) -> bool:
         ).hexdigest()
 
         return hmac.compare_digest(expected_hash, received_hash)
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.warning(f"GitHub signature validation failed: {exc}")
         return False
 
@@ -119,8 +123,8 @@ def get_webhook_secret(source: str) -> str:
         param_name = f"/webhook-router/secrets/{source}"
         response = ssm_client.get_parameter(Name=param_name, WithDecryption=True)
         return response["Parameter"]["Value"]
-    except Exception as exc:
-        logger.warning(f"Failed to retrieve {source} secret: {exc}")
+    except Exception:
+        logger.exception(f"Failed to retrieve {source} secret")
         return ""
 
 
@@ -155,7 +159,7 @@ def handle_stripe(body: str, headers: dict[str, str]) -> NormalizedEvent | None:
             },
             raw_payload=payload,
         )
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.error(f"Failed to parse Stripe webhook: {exc}")
         return None
 
@@ -190,7 +194,7 @@ def handle_shopify(body: str, headers: dict[str, str]) -> NormalizedEvent | None
             },
             raw_payload=payload,
         )
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.error(f"Failed to parse Shopify webhook: {exc}")
         return None
 
@@ -224,7 +228,7 @@ def handle_github(body: str, headers: dict[str, str]) -> NormalizedEvent | None:
             },
             raw_payload=payload,
         )
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.error(f"Failed to parse GitHub webhook: {exc}")
         return None
 
@@ -244,7 +248,7 @@ def handle_generic(body: str, headers: dict[str, str]) -> NormalizedEvent | None
             payload=payload,
             raw_payload=payload,
         )
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError) as exc:
         logger.error(f"Failed to parse generic webhook: {exc}")
         return None
 
@@ -282,8 +286,8 @@ def route_to_queue(event: NormalizedEvent) -> bool:
             f"Routed {event.source}/{event.event_type} to queue: {event.resource_id}"
         )
         return True
-    except Exception as exc:
-        logger.error(f"Failed to send message to SQS: {exc}")
+    except Exception:
+        logger.exception("Failed to send message to SQS")
         return False
 
 
