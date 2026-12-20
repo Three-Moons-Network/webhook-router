@@ -597,24 +597,36 @@ resource "aws_lambda_event_source_mapping" "stripe" {
   event_source_arn = aws_sqs_queue.stripe.arn
   function_name    = aws_lambda_function.processor_stripe.function_name
   batch_size       = 10
+
+  # Only the messages listed in batchItemFailures go back to the queue
+  function_response_types = ["ReportBatchItemFailures"]
 }
 
 resource "aws_lambda_event_source_mapping" "shopify" {
   event_source_arn = aws_sqs_queue.shopify.arn
   function_name    = aws_lambda_function.processor_shopify.function_name
   batch_size       = 10
+
+  # Only the messages listed in batchItemFailures go back to the queue
+  function_response_types = ["ReportBatchItemFailures"]
 }
 
 resource "aws_lambda_event_source_mapping" "github" {
   event_source_arn = aws_sqs_queue.github.arn
   function_name    = aws_lambda_function.processor_github.function_name
   batch_size       = 10
+
+  # Only the messages listed in batchItemFailures go back to the queue
+  function_response_types = ["ReportBatchItemFailures"]
 }
 
 resource "aws_lambda_event_source_mapping" "generic" {
   event_source_arn = aws_sqs_queue.generic.arn
   function_name    = aws_lambda_function.processor_generic.function_name
   batch_size       = 10
+
+  # Only the messages listed in batchItemFailures go back to the queue
+  function_response_types = ["ReportBatchItemFailures"]
 }
 
 # ---------------------------------------------------------------------------
@@ -720,8 +732,15 @@ resource "aws_cloudwatch_metric_alarm" "router_errors" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "sqs_dlq_messages" {
-  alarm_name          = "${local.prefix}-sqs-dlq-messages"
-  alarm_description   = "Messages in DLQ indicate processing failures"
+  for_each = {
+    stripe  = aws_sqs_queue.stripe_dlq.name
+    shopify = aws_sqs_queue.shopify_dlq.name
+    github  = aws_sqs_queue.github_dlq.name
+    generic = aws_sqs_queue.generic_dlq.name
+  }
+
+  alarm_name          = "${local.prefix}-${each.key}-dlq-messages"
+  alarm_description   = "Messages in the ${each.key} DLQ indicate processing failures"
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   statistic           = "Average"
@@ -732,6 +751,11 @@ resource "aws_cloudwatch_metric_alarm" "sqs_dlq_messages" {
   treat_missing_data  = "notBreaching"
 
   dimensions = {
-    QueueName = aws_sqs_queue.stripe_dlq.name
+    QueueName = each.value
   }
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.sqs_dlq_messages
+  to   = aws_cloudwatch_metric_alarm.sqs_dlq_messages["stripe"]
 }

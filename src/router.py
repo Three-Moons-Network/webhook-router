@@ -176,7 +176,8 @@ def handle_shopify(body: str, headers: dict[str, str]) -> NormalizedEvent | None
     try:
         payload = json.loads(body)
         event_type = headers.get("x-shopify-topic", "unknown")
-        resource_id = headers.get("x-shopify-shop-id", "")
+        # The order or product id, so each one gets its own DynamoDB item
+        resource_id = str(payload.get("id", "unknown"))
 
         # Parse x-shopify-api-call-limit header (format: "32/40"), default to 0 if missing
         api_limit_header = headers.get("x-shopify-api-call-limit", "0/0")
@@ -238,7 +239,7 @@ def handle_generic(body: str, headers: dict[str, str]) -> NormalizedEvent | None
     try:
         payload = json.loads(body)
         event_type = headers.get("x-webhook-type", payload.get("type", "custom"))
-        resource_id = payload.get("id", "unknown")
+        resource_id = str(payload.get("id", "unknown"))  # SQS needs a string
 
         return NormalizedEvent(
             source="generic",

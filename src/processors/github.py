@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from decimal import Decimal
 from typing import Any
 
 import boto3
@@ -163,7 +164,7 @@ def _send_sns_notification(
         sns_client.publish(
             TopicArn=SNS_TOPIC_ARN,
             Subject=f"Webhook: {source}/{event_type}",
-            Message=json.dumps(processed_data),
+            Message=json.dumps(processed_data, default=float),
         )
     except Exception:
         logger.exception("Failed to send SNS notification")
@@ -189,16 +190,19 @@ def lambda_handler(event: dict, context: Any) -> dict:
 
     for record in event.get("Records", []):
         try:
-            message = json.loads(record.get("body", "{}"))
+            # DynamoDB rejects floats, so parse numbers as Decimal
+            message = json.loads(record.get("body", "{}"), parse_float=Decimal)
             if process_github_event(message):
                 successful += 1
             else:
                 failed += 1
-                batch_item_failures.append({"itemId": record.get("messageId", "")})
+                batch_item_failures.append(
+                    {"itemIdentifier": record.get("messageId", "")}
+                )
         except Exception:
             logger.exception("Failed to process record")
             failed += 1
-            batch_item_failures.append({"itemId": record.get("messageId", "")})
+            batch_item_failures.append({"itemIdentifier": record.get("messageId", "")})
 
     logger.info(f"GitHub processing complete: {successful} successful, {failed} failed")
 

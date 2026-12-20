@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from decimal import Decimal
 from typing import Any
 
 import boto3
@@ -37,8 +38,8 @@ table = dynamodb.Table(DYNAMODB_TABLE)
 
 def process_payment_intent_succeeded(payload: dict[str, Any]) -> dict[str, Any]:
     """Process successful Stripe payment intent."""
-    data = payload.get("data", {})
-    amount = int(data.get("amount", 0)) / 100  # Convert cents to dollars
+    data = payload.get("data", {}).get("object", {})
+    amount = Decimal(data.get("amount", 0)) / 100  # Convert cents to dollars
     currency = data.get("currency", "usd").upper()
     customer_id = data.get("customer", "")
 
@@ -55,8 +56,8 @@ def process_payment_intent_succeeded(payload: dict[str, Any]) -> dict[str, Any]:
 
 def process_invoice_paid(payload: dict[str, Any]) -> dict[str, Any]:
     """Process Stripe invoice payment."""
-    data = payload.get("data", {})
-    amount = int(data.get("amount_paid", 0)) / 100
+    data = payload.get("data", {}).get("object", {})
+    amount = Decimal(data.get("amount_paid", 0)) / 100
     currency = data.get("currency", "usd").upper()
     customer_id = data.get("customer", "")
 
@@ -73,8 +74,8 @@ def process_invoice_paid(payload: dict[str, Any]) -> dict[str, Any]:
 
 def process_charge_failed(payload: dict[str, Any]) -> dict[str, Any]:
     """Process failed Stripe charge."""
-    data = payload.get("data", {})
-    amount = int(data.get("amount", 0)) / 100
+    data = payload.get("data", {}).get("object", {})
+    amount = Decimal(data.get("amount", 0)) / 100
     currency = data.get("currency", "usd").upper()
     customer_id = data.get("customer", "")
 
@@ -160,7 +161,7 @@ def _send_sns_notification(
         sns_client.publish(
             TopicArn=SNS_TOPIC_ARN,
             Subject=f"Webhook: {source}/{event_type}",
-            Message=json.dumps(processed_data),
+            Message=json.dumps(processed_data, default=float),
         )
     except Exception:
         logger.exception("Failed to send SNS notification")
@@ -186,16 +187,19 @@ def lambda_handler(event: dict, context: Any) -> dict:
 
     for record in event.get("Records", []):
         try:
-            message = json.loads(record.get("body", "{}"))
+            # DynamoDB rejects floats, so parse numbers as Decimal
+            message = json.loads(record.get("body", "{}"), parse_float=Decimal)
             if process_stripe_event(message):
                 successful += 1
             else:
                 failed += 1
-                batch_item_failures.append({"itemId": record.get("messageId", "")})
+                batch_item_failures.append(
+                    {"itemIdentifier": record.get("messageId", "")}
+                )
         except Exception:
             logger.exception("Failed to process record")
             failed += 1
-            batch_item_failures.append({"itemId": record.get("messageId", "")})
+            batch_item_failures.append({"itemIdentifier": record.get("messageId", "")})
 
     logger.info(f"Stripe processing complete: {successful} successful, {failed} failed")
 
