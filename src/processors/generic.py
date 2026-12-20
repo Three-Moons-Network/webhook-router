@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from decimal import Decimal
 from typing import Any
 
 import boto3
@@ -61,7 +62,8 @@ def lambda_handler(event: dict, context: Any) -> dict:
 
     for record in event.get("Records", []):
         try:
-            message = json.loads(record.get("body", "{}"))
+            # DynamoDB rejects floats, so parse numbers as Decimal
+            message = json.loads(record.get("body", "{}"), parse_float=Decimal)
 
             source = message.get("source", "generic")
             event_type = message.get("event_type", "custom")
@@ -71,7 +73,9 @@ def lambda_handler(event: dict, context: Any) -> dict:
             if source != "generic":
                 logger.warning(f"Expected generic source, got {source}")
                 failed += 1
-                batch_item_failures.append({"itemId": record.get("messageId", "")})
+                batch_item_failures.append(
+                    {"itemIdentifier": record.get("messageId", "")}
+                )
                 continue
 
             # Process event
@@ -102,7 +106,7 @@ def lambda_handler(event: dict, context: Any) -> dict:
         except Exception:
             logger.exception("Failed to process record")
             failed += 1
-            batch_item_failures.append({"itemId": record.get("messageId", "")})
+            batch_item_failures.append({"itemIdentifier": record.get("messageId", "")})
 
     logger.info(
         f"Generic processing complete: {successful} successful, {failed} failed"
@@ -119,7 +123,7 @@ def _send_sns_notification(
         sns_client.publish(
             TopicArn=SNS_TOPIC_ARN,
             Subject=f"Webhook: {source}/{event_type}",
-            Message=json.dumps(processed_data),
+            Message=json.dumps(processed_data, default=float),
         )
     except Exception:
         logger.exception("Failed to send SNS notification")
